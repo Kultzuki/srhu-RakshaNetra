@@ -2,6 +2,16 @@
 
 Local video surveillance prototype: YOLO pose tracking, pairwise ST-GCN++ fight inference, graph aggregation, and configurable fall, bag, and auxiliary threat detection.
 
+## Team Codesight
+
+**Team lead:** Prashant Krishan Bharti
+
+**Team members**
+
+- Aditya Rawat
+- Ritish Dhar
+- Tabeer Hussian
+
 ## Run
 
 ### Apple Silicon Mac
