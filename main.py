@@ -6,7 +6,7 @@ import argparse
 import os
 
 from config import VigilanceConfig
-from core.gpu import cuda_device_name
+from core.gpu import model_device_name
 from core.logging_utils import get_logger, setup_logging
 from core.pipeline import Pipeline
 from core.source_utils import CaptureClock, redact_source
@@ -69,7 +69,7 @@ def parse_args(argv=None):
     p.add_argument("--lost-grace", type=float, default=None)
     p.add_argument("--fps", type=float, default=None)
     p.add_argument("--imgsz", type=int, default=None)
-    p.add_argument("--device", type=cuda_device_name, default=None)
+    p.add_argument("--device", type=model_device_name, default=None)
     p.add_argument("--evidence-dir", default=None)
     p.add_argument("--log-level", default=None)
     p.add_argument("--no-fall", action="store_true")

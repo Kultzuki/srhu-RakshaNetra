@@ -1,5 +1,23 @@
 # Setup and release checks
 
+## Apple Silicon Mac
+
+Use a native arm64 terminal and install uv with `brew install uv` if needed. From the project root:
+
+```sh
+./tools/start_mac.sh setup
+./tools/start_mac.sh verify
+./tools/start_mac.sh full
+```
+
+Open the dashboard at [127.0.0.1:8000](http://127.0.0.1:8000). Use the dashboard's camera or video controls, or pass `--source 0` to open the default camera through OpenCV. For live camera input, grant access in the browser and in **System Settings → Privacy & Security → Camera** if prompted. The default config loads the trained fight checkpoint and enables the auxiliary models. To enable bag detection with the supplied object checkpoint, run:
+
+```sh
+VIGILANCE_ENABLE_BAG=true VIGILANCE_DET_WEIGHTS=models/yolo/yolo26m.pt ./tools/start_mac.sh full
+```
+
+The dashboard accepts `--port` and `--device mps` or `--device cpu`. On macOS, `auto` selects MPS when PyTorch can access Metal and CPU otherwise. `--require-gpu` requires a GPU for the enabled models.
+
 ## GPU laptop (Windows, NVIDIA CUDA)
 
 Copy the entire cleaned project, including `models/`. Install Python 3.12 x64 and a supported NVIDIA driver, then open PowerShell in the project root:
@@ -10,7 +28,7 @@ py -3.12 -m venv .venv
 python -m pip install --upgrade pip
 ```
 
-The three artifacts in `models/manifest.json` have been provisioned locally for this checkout. They remain ignored by Git, so a fresh clone still needs those files. Run `python tools/verify_models.py` to verify this project's model files before starting inference. Run `python tools/verify_models.py --auxiliary` to cache and verify the surveillance and dedicated fire/smoke models without inference.
+The artifacts in `models/manifest.json` remain ignored by Git, so a fresh clone still needs those files. Run `python tools/verify_models.py` before starting inference. Run `python tools/verify_models.py --auxiliary` to cache and verify the surveillance and dedicated fire/smoke models.
 
 Use the official [PyTorch installation selector](https://pytorch.org/get-started/locally/) for Windows/Pip/Python and the CUDA platform compatible with your laptop. Use its official CUDA wheel index to install **torch 2.14.1 and torchvision 0.29.1**, matching this project's dependency pins. Substitute the selector's index URL below (the placeholder is not an executable command):
 
@@ -18,7 +36,7 @@ Use the official [PyTorch installation selector](https://pytorch.org/get-started
 python -m pip install torch==2.14.1 torchvision==0.29.1 --index-url <official CUDA wheel index from selector>
 ```
 
-If that release pair is unavailable on your chosen platform, resolve a supported pair and revalidate it before changing the pins. The GPU model and driver determine compatibility; this project requires NVIDIA CUDA for model inference.
+If that release pair is unavailable, resolve a supported pair and revalidate it before changing the pins. Your GPU model and driver determine CUDA compatibility.
 
 ```powershell
 python -m pip install -r requirements-dev.txt
@@ -29,7 +47,7 @@ python tools/run_checks.py
 python ui.py --config config/default.json --source idle --device cuda --require-gpu
 ```
 
-The CUDA model gate checks the trained fight model, the pose detector, and both auxiliary models. It fails if CUDA is unavailable. The default detector device is `cuda`; the fight model inherits it. `cuda:<index>` selects a specific GPU. The legacy `auto` setting also requires CUDA. Run the gate on the destination laptop before deployment. Use `--source 0` for its camera.
+The command above verifies the model files and runs them on CUDA. On Windows, `auto` selects CUDA and `cuda:<index>` selects a specific GPU. The fight model inherits the detector device by default. Use `--source 0` for the laptop camera.
 
 ## Hardware-independent backend checks
 
@@ -41,7 +59,7 @@ python tools/run_checks.py
 python tools/verify_models.py
 ```
 
-Real-model tests skip without CUDA; this is not a GPU validation result. `models/manifest.json` records the three approved model hashes, and the verifier checks files inside this checkout. Auxiliary revisions and digests are pinned in code. Their offline caches are under `models/surveillance/` and `models/fire/`. The dashboard reports unavailable models in its diagnostics.
+CUDA-specific tests skip without CUDA. The standalone verifier also supports `--device mps` and `--device cpu`. Auxiliary offline caches are under `models/surveillance/` and `models/fire/`. The dashboard reports model health in its diagnostics.
 
 ## Dashboard source permissions
 
@@ -178,13 +196,13 @@ The surveillance model handles weapons and provides fallback fire/smoke detectio
 
 ## Dependency maintenance
 
-`requirements.txt` pins direct runtime dependencies, and `requirements-dev.txt` adds development checks. Install matching CUDA-enabled PyTorch first; these files do not select a CUDA wheel index. `requirements-unit.lock` pins the lightweight backend check environment. The GPU runtime does not yet have a transitive dependency lock validated on the target hardware. After dependency changes, run `pip check`, static/backend checks, and the CUDA artifact/inference gate on that hardware before release.
+`requirements.txt` pins direct runtime dependencies, and `requirements-dev.txt` adds development checks. macOS uses the standard PyPI wheels. On NVIDIA hosts, install matching CUDA-enabled PyTorch first using its CUDA wheel index. `requirements-unit.lock` pins the lightweight backend check environment. After dependency changes, run `pip check`, static/backend checks, and the artifact/inference verifier on the target hardware.
 
 ## CI release configuration
 
 `.github/workflows/ci.yml` runs unit/static checks on pushes and pull requests. Version tags (`v*`) and manual dispatch also run a model job on a self-hosted Windows x64 runner labeled `gpu`. Provision its NVIDIA driver and Python 3.12 virtual environment with the pinned CUDA PyTorch pair outside the checkout. Set repository variable `GPU_PYTHON` to that environment's absolute `python.exe` path. The workflow requires working CUDA before installing the remaining development dependencies and running model checks.
 
-Configure repository secrets `FIGHT_MODEL_URL`, `BACKBONE_MODEL_URL`, and `POSE_MODEL_URL` with HTTPS download URLs for the exact artifacts in the manifest. The loader verifies their recorded SHA-256 and fails on missing or mismatched artifacts. Avoid replacing the manifest with hashes obtained from an unreviewed download during release.
+Configure repository secrets `FIGHT_MODEL_URL`, `POSE_MODEL_URL`, and `OBJECT_MODEL_URL` with HTTPS download URLs for the artifacts in the manifest. The loader verifies their recorded SHA-256 and fails on missing or mismatched artifacts.
 
 The workflow is prepared locally; no runner was registered and no remote run was performed during this audit. Without the configured GPU runner the model job will remain queued. Semantic accuracy requires a separate labeled evaluation set; the numerical model fixture only detects loading/preprocessing/runtime regressions. Its recorded historical values remain unchanged and still need verification against the target CUDA runtime.
 

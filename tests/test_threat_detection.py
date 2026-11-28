@@ -65,12 +65,27 @@ def test_fire_model_is_configured_only_when_fire_alerts_are_enabled():
     assert AUXILIARY_MODELS["fire"].repo == "SalahALHaismawi/yolov26-fire-detection"
 
 
+def test_fire_only_mode_leaves_surveillance_weights_unloaded():
+    assert _detector(load_surveillance=False).weights == {"fire": None}
+
+
 def test_threat_weights_argument_is_ignored():
     detector = _detector(threat_weights="weights/best.pt")
     assert "threat" not in detector.weights
 
 
-@pytest.mark.parametrize("label", ["short-gun", "long-gun", "knife"])
+@pytest.mark.parametrize(
+    "label",
+    [
+        "short-gun",
+        "long-gun",
+        "knife",
+        "firearm",
+        "blunt weapon",
+        "melee_weapon",
+        "explosive",
+    ],
+)
 def test_visible_weapon_alert_needs_consecutive_detections(label):
     detector = _detector(enable_weapon_alerts=True)
     detector.models = {"surveillance": _model(label, 0.65)}

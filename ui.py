@@ -25,6 +25,7 @@ import os
 from pathlib import Path
 import sqlite3
 import ssl
+import sys
 import threading
 import time
 from urllib.parse import urlsplit
@@ -32,7 +33,7 @@ from uuid import uuid4
 from core.http_server import BoundedHTTPServer, make_handler
 
 from config import VigilanceConfig
-from core.gpu import cuda_device_name, require_cuda
+from core.gpu import model_device_name, resolve_model_device
 from core.incident_video import MAX_FRAME_BYTES, IncidentRecorder
 from core.incidents import IncidentStore, incident_source
 from core.logging_utils import get_logger, setup_logging
@@ -343,7 +344,7 @@ def _draw_model_banner(frame, pipeline: Pipeline) -> None:
 
 
 def open_capture(source):
-    """Open a video source, trying alternate Windows backends for webcams.
+    """Open a video source, trying platform-specific webcam backends.
 
     Returns (cap, backend_label) on success, else (None, error_text).
     A successful open is verified with a real frame grab: some laptop
@@ -357,8 +358,10 @@ def open_capture(source):
         else (source if "://" in str(source) else resolve_asset(source))
     )
     backends = [None]
-    if is_cam:
+    if is_cam and sys.platform == "win32":
         backends += [cv2.CAP_DSHOW, cv2.CAP_MSMF]
+    elif is_cam and sys.platform == "darwin":
+        backends.append(cv2.CAP_AVFOUNDATION)
     tried = []
     for backend in backends:
         label = "default" if backend is None else str(backend)
@@ -712,8 +715,13 @@ def parse_args(argv=None):
         help="additional source allowed for dashboard switching",
     )
     p.add_argument("--config", default=None)
-    p.add_argument("--device", type=cuda_device_name, default=None)
+    p.add_argument("--device", type=model_device_name, default=None)
     p.add_argument("--port", type=int, default=8000)
+    p.add_argument(
+        "--no-evidence",
+        action="store_true",
+        help="show live detections without saving incidents, photos, or clips",
+    )
     p.add_argument("--site-name", default="Campus", help="location on incident alerts")
     p.add_argument(
         "--camera-name", default="Primary camera", help="camera label on incidents"
@@ -758,7 +766,7 @@ def parse_args(argv=None):
     p.add_argument(
         "--require-gpu",
         action="store_true",
-        help="fail startup unless CUDA and a trained fight model are available",
+        help="fail startup unless a GPU and the enabled fight model are available",
     )
     p.add_argument(
         "--video-plays",
@@ -847,14 +855,19 @@ def build_config(args) -> VigilanceConfig:
         cfg.fight_cfg.model.autoload = False
     cfg.validate()
     if args.require_gpu:
-        if args.synthetic:
-            raise ValueError("--require-gpu requires model mode and a CUDA device")
-        cfg.device = require_cuda(cfg.device)
-        cfg.fight_cfg.model.device = require_cuda(
-            cfg.device
-            if cfg.fight_cfg.model.device == "auto"
-            else cfg.fight_cfg.model.device
-        )
+        if args.synthetic or cfg.device == "cpu":
+            raise ValueError("--require-gpu requires model mode and a GPU device")
+        cfg.device = resolve_model_device(cfg.device)
+        if cfg.enable_fight:
+            cfg.fight_cfg.model.device = resolve_model_device(
+                cfg.device
+                if cfg.fight_cfg.model.device == "auto"
+                else cfg.fight_cfg.model.device
+            )
+        if cfg.device == "cpu" or (
+            cfg.enable_fight and cfg.fight_cfg.model.device == "cpu"
+        ):
+            raise ValueError("--require-gpu requires a GPU for every enabled model")
     return cfg
 
 
@@ -873,6 +886,7 @@ def build_threat_detector(cfg, args):
         enable_weapon_alerts=cfg.enable_threats,
         enable_fire_alerts=cfg.enable_fire,
         enable_bag_alerts=False,
+        load_surveillance=cfg.enable_threats,
     )
 
 
@@ -1067,7 +1081,7 @@ def main(argv=None) -> int:
         judge_mode=args.judge_mode,
         video_plays=args.video_plays,
         incident_store=None
-        if args.synthetic
+        if args.synthetic or args.no_evidence
         else IncidentStore(
             cfg.evidence_dir, site=args.site_name, camera=args.camera_name
         ),

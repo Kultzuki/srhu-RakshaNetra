@@ -88,6 +88,7 @@ class Pipeline:
                 enable_fire_alerts=self.config.enable_fire,
                 enable_weapon_alerts=self.config.enable_threats,
                 enable_bag_alerts=False,
+                load_surveillance=self.config.enable_threats,
             )
         if detector is not None:
             self.detector = detector

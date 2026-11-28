@@ -53,6 +53,7 @@ def test_open_capture_tries_dshow_fallback_for_webcam(monkeypatch):
     import cv2 as _cv2
     import numpy as np
 
+    monkeypatch.setattr("ui.sys.platform", "win32")
     good = np.zeros((480, 640, 3), dtype=np.uint8)
     attempts = _patch_capture(monkeypatch, {None: None, _cv2.CAP_DSHOW: good})
     cap, backend = open_capture("0")
@@ -61,6 +62,15 @@ def test_open_capture_tries_dshow_fallback_for_webcam(monkeypatch):
     # webcam probe frame is consumed once at open; stream continues after it
     ok, frame = cap.read()
     assert ok and frame is not None
+
+
+def test_open_capture_tries_avfoundation_fallback_on_mac(monkeypatch):
+    monkeypatch.setattr("ui.sys.platform", "darwin")
+    good = np.zeros((480, 640, 3), dtype=np.uint8)
+    attempts = _patch_capture(monkeypatch, {None: None, cv2.CAP_AVFOUNDATION: good})
+    cap, backend = open_capture("0")
+    assert cap is not None and backend == str(cv2.CAP_AVFOUNDATION)
+    assert attempts == [None, cv2.CAP_AVFOUNDATION]
 
 
 def test_open_capture_single_attempt_for_files(monkeypatch):
@@ -73,10 +83,11 @@ def test_open_capture_single_attempt_for_files(monkeypatch):
 def test_open_capture_rejects_empty_frames(monkeypatch):
     import numpy as np
 
+    monkeypatch.setattr("ui.sys.platform", "darwin")
     attempts = _patch_capture(monkeypatch, {None: np.zeros((0, 0, 3), dtype=np.uint8)})
     cap, error = open_capture("0")
     assert cap is None and "close other apps" in error
-    assert len(attempts) == 3  # default + DSHOW + MSMF, all bad
+    assert attempts == [None, cv2.CAP_AVFOUNDATION]
 
 
 def test_dashboard_has_fullscreen_button(live_state):
@@ -184,9 +195,7 @@ def test_dashboard_serves_html(live_state):
     port, _ = live_state
     with urllib.request.urlopen(f"http://127.0.0.1:{port}/", timeout=5) as r:
         html = r.read().decode()
-    assert (
-        "VIGLANCE" in html and "/stream.mjpg" in html and "/assets/dashboard.js" in html
-    )
+    assert "RakshaNetra" in html and "/assets/dashboard.js" in html
     with urllib.request.urlopen(
         f"http://127.0.0.1:{port}/assets/dashboard.js", timeout=5
     ) as r:
@@ -196,6 +205,7 @@ def test_dashboard_serves_html(live_state):
     ) as r:
         html += r.read().decode()
     # alerts render live from the backend: no hardcoded demo cards/scores
+    assert "/stream.mjpg" in html
     assert "alertsList" in html and "renderAlerts" in html
     assert "alertCard1" not in html and "cam1Alert1" not in html
     assert "81%" not in html and "Alert: Unattended Bag" not in html

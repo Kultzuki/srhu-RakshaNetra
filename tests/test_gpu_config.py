@@ -1,4 +1,4 @@
-"""Hardware-independent checks for the CUDA-only inference contract."""
+"""Hardware-independent checks for device selection."""
 
 import sys
 from types import SimpleNamespace
@@ -6,12 +6,13 @@ from types import SimpleNamespace
 import pytest
 
 from config import VigilanceConfig
-from core.gpu import require_cuda
+from core.gpu import require_cuda, resolve_model_device
 from core.stgcn_adapter import STGCNPPAdapter
 
 
 @pytest.mark.parametrize("device", ["cuda", "auto", "cuda:1"])
 def test_missing_cuda_never_falls_back(device, monkeypatch):
+    monkeypatch.setattr(sys, "platform", "linux")
     monkeypatch.setitem(
         sys.modules,
         "torch",
@@ -34,7 +35,19 @@ def test_indexed_gpu_is_preserved_and_checked(monkeypatch):
         require_cuda("cuda:2")
 
 
-@pytest.mark.parametrize("device", ["cpu", "mps", "cuda:-1", "cuda:", "cuda:garbage"])
+@pytest.mark.parametrize("available,expected", [(True, "mps"), (False, "cpu")])
+def test_mac_auto_selects_mps_or_cpu(available, expected, monkeypatch):
+    monkeypatch.setattr(sys, "platform", "darwin")
+    mps = SimpleNamespace(is_available=lambda: available)
+    monkeypatch.setitem(sys.modules, "torch", SimpleNamespace(backends=SimpleNamespace(mps=mps)))
+    assert resolve_model_device("auto") == expected
+    assert resolve_model_device("cpu") == "cpu"
+    if not available:
+        with pytest.raises(RuntimeError, match="MPS unavailable"):
+            resolve_model_device("mps")
+
+
+@pytest.mark.parametrize("device", ["cuda:-1", "cuda:", "cuda:garbage"])
 @pytest.mark.parametrize("field", ["detector", "fight"])
 def test_invalid_inference_devices_are_rejected(device, field):
     cfg = VigilanceConfig()
@@ -42,7 +55,7 @@ def test_invalid_inference_devices_are_rejected(device, field):
         cfg.fight_cfg.model.device = device
     else:
         cfg.device = device
-    with pytest.raises(ValueError, match="CUDA required"):
+    with pytest.raises(ValueError, match="model device must be"):
         cfg.validate()
 
 

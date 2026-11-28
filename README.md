@@ -4,13 +4,23 @@ Local video surveillance prototype: YOLO pose tracking, pairwise ST-GCN++ fight 
 
 ## Run
 
-Use Python 3.12 on Windows with an NVIDIA CUDA GPU. Follow [SETUP.md](SETUP.md) to install GPU-enabled PyTorch first. Real inference also requires the approved model artifacts listed in [models/manifest.json](models/manifest.json) and a camera or video source.
+### Apple Silicon Mac
+
+From the project root, run `./tools/start_mac.sh setup` once to install the pinned runtime with Python 3.13 and uv. Keep the [local model weights](models/README.md) in this checkout.
+
+Run `./tools/start_mac.sh` or `./tools/start_mac.sh full` and open the dashboard at [127.0.0.1:8000](http://127.0.0.1:8000).
+
+Run `./tools/start_mac.sh verify` to verify model hashes and run inference checks. The default `auto` device uses Apple Metal (MPS) when available on macOS and CPU otherwise. Pass `--device cpu` or `--device mps` to select one explicitly. See [Mac setup](SETUP.md#apple-silicon-mac).
+
+### Windows with NVIDIA CUDA
+
+Use Python 3.12 and follow [SETUP.md](SETUP.md#gpu-laptop-windows-nvidia-cuda) to install CUDA-enabled PyTorch. Real inference requires the model weights and a camera or video source.
 
 ```powershell
 python ui.py --config config/default.json --source idle --require-gpu
 ```
 
-Open the loopback URL printed by the UI and connect a camera or upload an approved clip. Use `--source 0` to open a camera at launch. Inference requires CUDA; `device: auto` also resolves to CUDA and never falls back to host inference. A synthetic demo needs only `requirements-unit.lock`:
+Open the loopback URL printed by the UI and connect a camera or upload a clip. Use `--source 0` to open a camera at launch. On Windows, `device: auto` selects CUDA. A synthetic demo needs only `requirements-unit.lock`:
 
 ```powershell
 python ui.py --synthetic
@@ -22,7 +32,10 @@ Open **Alert recipients** to enroll phones. The recipient app supports private
 incident clips, shared reviews, and handoff to enrolled campus security devices.
 See [phone setup](SETUP.md#phone-incident-response) for HTTPS and Web Push.
 
-There is one application at the project root. `core/` owns processing, `scenarios/` owns fall/bag rules, `web/` owns the dashboard, `config/` holds defaults, and `tests/` and `tools/` hold validation and utilities. Model integrity metadata and numerical fixtures live in `models/`.
+Pass `--no-evidence` for live detection without creating an incident database or
+saving incident photos and clips. Live alerts still appear in the dashboard.
+
+`core/` owns processing, `scenarios/` owns fall and bag rules, `web/` contains both interfaces, and `config/` holds defaults. Model integrity metadata and numerical fixtures live in `models/`.
 
 ## Architecture and behavior
 
@@ -45,7 +58,7 @@ The dashboard binds `127.0.0.1`. It checks Host/Origin and uses a per-launch ses
 
 Uploads are limited to 256 MiB each and 512 MiB per session. Only application-owned upload files are removed. Connection/read deadlines and bounded concurrency prevent unlimited resource allocation. Camera URLs are redacted before logging or display.
 
-Model deserialization never retries unrestricted pickle. YOLO requires the locked runtime's restricted loader, and runtime package auto-installation is disabled. Both auxiliary artifacts use fixed revisions and SHA-256 digests with atomic verified downloads. `models/manifest.json` identifies the three release artifacts, and `models/regression.json` records a deterministic numerical fixture. Artifact integrity and numerical regression are not accuracy certification.
+Model deserialization never retries unrestricted pickle. YOLO requires the locked runtime's restricted loader, and runtime package auto-installation is disabled. Both auxiliary artifacts use fixed revisions and SHA-256 digests with atomic verified downloads. `models/manifest.json` lists the local release artifacts, and `models/regression.json` records a deterministic numerical fixture.
 
 Inference runs locally. Weapon, fire, and smoke alerts are enabled by default. The dedicated [YOLOv26 fire model](https://huggingface.co/SalahALHaismawi/yolov26-fire-detection) handles fire and smoke. The surveillance model covers weapons and provides fire/smoke fallback if the dedicated model is unavailable. Weapons must meet the displayed confidence threshold for three consecutive frames. Fire and smoke require three consecutive frames at 0.85 confidence or higher. Confirmed incidents trigger Web Push for enrolled, subscribed phones when push is configured. New alerts stay in Active for at least 10 seconds and then move to Recent once detection has stopped. Use `--no-threat-download` for cached weights only, or `--no-threats` to disable all auxiliary detection.
 
@@ -58,7 +71,7 @@ python tools/verify_models.py --inference --auxiliary --device cuda
 python eval_fight.py --manifest evidence/val_manifest.csv
 ```
 
-Full model tests require CUDA-enabled PyTorch, a visible GPU, and approved checkpoints. Lightweight tests check backend behavior without model libraries and explicitly skip real-model checks. CI runs those checks on pushes/PRs; version tags and manual runs additionally use a self-hosted GPU runner. Missing CUDA or release artifacts fail the model gate. Configure the runner, `GPU_PYTHON`, and three model URL secrets documented in [SETUP.md](SETUP.md).
+The CUDA-specific tests require an NVIDIA GPU. The artifact and inference verifier supports Metal and CPU on Mac. Lightweight tests check backend logic without model libraries. See [release setup](SETUP.md#ci-release-configuration).
 
 Evaluation rejects unreadable clips by default. `--allow-partial` writes coverage/failure information and still exits nonzero. Threshold selection must use validation data separate from the final accuracy test set. Real accuracy remains dependent on labeled deployment-representative clips.
 

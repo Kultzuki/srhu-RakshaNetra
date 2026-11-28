@@ -8,7 +8,7 @@ from typing import Any, Dict, Iterable, List, Optional
 from urllib.parse import quote
 
 from core.logging_utils import get_logger
-from core.gpu import cuda_device_name
+from core.gpu import model_device_name, yolo_device
 from core.model_security import download_verified, file_sha256, load_yolo
 from core.paths import ROOT
 
@@ -69,6 +69,8 @@ class SurveillanceThreatDetector:
     """Confirm detections across frames using dedicated fire/smoke evidence."""
 
     WEAPONS = {
+        "blunt-weapon",
+        "explosive",
         "short-gun",
         "long-gun",
         "gun",
@@ -76,6 +78,7 @@ class SurveillanceThreatDetector:
         "rifle",
         "firearm",
         "knife",
+        "melee-weapon",
     }
     FIRE = {"fire"}
     SMOKE = {"smoke"}
@@ -95,12 +98,13 @@ class SurveillanceThreatDetector:
         enable_weapon_alerts: bool = False,
         enable_fire_alerts: bool = True,
         enable_bag_alerts: bool = False,
+        load_surveillance: bool = True,
     ):
         if threat_weights:
             log.warning(
                 "event=legacy_threat_weights_ignored use_surveillance_weights=true"
             )
-        self.weights = {"surveillance": surveillance_weights}
+        self.weights = {"surveillance": surveillance_weights} if load_surveillance else {}
         if enable_fire_alerts:
             self.weights["fire"] = None
         self.download_missing = bool(download_missing)
@@ -108,7 +112,7 @@ class SurveillanceThreatDetector:
         self.high_conf = float(high_conf)
         self.confirm_frames = max(1, int(confirm_frames))
         self.imgsz = int(imgsz)
-        self.device = cuda_device_name(device)
+        self.device = model_device_name(device)
         self.bag_proximity_px = float(bag_proximity_px)
         self.enable_weapon_alerts = bool(enable_weapon_alerts)
         self.enable_fire_alerts = bool(enable_fire_alerts)
@@ -194,7 +198,7 @@ class SurveillanceThreatDetector:
     def _predict(self, frame, source: str) -> List[ThreatDetection]:
         model = self.models[source]
         kwargs = {"conf": self.conf, "imgsz": self.imgsz, "verbose": False}
-        kwargs["device"] = self.device
+        kwargs["device"] = yolo_device(self.device)
         results = model.predict(frame, **kwargs)
         if not results:
             return []

@@ -1,13 +1,17 @@
 # Model artifacts
 
-The canonical release manifest is [manifest.json](manifest.json). Default weights live locally in `stgcnpp/`, `yolo/`, `surveillance/` and `fire/` and are excluded from Git. The verifier always checks this checkout; explicit runtime weight overrides remain configurable.
+The canonical release hashes are in [manifest.json](manifest.json). Model binaries are local to the checkout and excluded from Git.
 
-`best_fight_stgcnpp_v1.pth` contains the binary fight head. `j.pth` is an upstream representation checkpoint used for compatibility checks. The ST-GCN++ implementation loads both directly with PyTorch. The project loads `yolo26m-pose.pt` and the two auxiliary YOLO checkpoints through Ultralytics on PyTorch. Real inference requires CUDA.
+| Checkpoint | Runtime use |
+| --- | --- |
+| `yolo/yolo26m-pose.pt` | Person boxes, tracking, and COCO-17 keypoints |
+| `stgcnpp/best_fight_stgcnpp_v1.pth` | Trained binary fight classifier in the full dashboard |
+| `yolo/yolo26m.pt` | COCO object detection, including optional bag detection |
+| `surveillance/*_best.pt` | Weapon detection and fallback fire/smoke detection |
+| `fire/*_best.pt` | Dedicated fire/smoke detection |
 
-Abandoned-bag detection is off by default. To opt in, set `enable_bag` to `true` and provide a compatible COCO object detection checkpoint via `det_weights` or `VIGILANCE_DET_WEIGHTS`.
+On Mac, use `./tools/start_mac.sh verify` to check approved hashes and run inference checks. Run `python tools/verify_models.py` for a hash-only check of the manifest. Run `python tools/verify_models.py --inference --auxiliary --device cuda` to test on an NVIDIA machine. The numerical fixtures in [regression.json](regression.json) check deterministic runtime behavior.
 
-Run `python tools/verify_models.py` for a hash-only check. On the GPU machine, run `python tools/verify_models.py --inference --auxiliary --device cuda` to check restricted loading, detector reset, and numerical fixtures as well.
+Both auxiliary models use pinned revisions and hashes recorded in `core/threat_detection.py`. The verifier can provision and hash-check the [surveillance model](https://huggingface.co/xDevine/yolo11s-multiclass-surveillance-detection) and [fire model](https://huggingface.co/SalahALHaismawi/yolov26-fire-detection) using `--auxiliary`.
 
-`regression.json` anchors deterministic zero-tensor and moving-pair preprocessing/inference checks. These are runtime regressions, not semantic accuracy claims.
-
-The auxiliary [surveillance model](https://huggingface.co/xDevine/yolo11s-multiclass-surveillance-detection) detects weapons and provides fallback fire/smoke detections. The dedicated [YOLOv26 fire model](https://huggingface.co/SalahALHaismawi/yolov26-fire-detection) supplies fire and smoke detections by default. Their immutable Hugging Face revisions and SHA-256 digests are recorded in `core/threat_detection.py`. Downloads are verified before restricted loading. Run `python tools/verify_models.py --auxiliary` to provision and hash-check both artifacts.
+Bag detection is optional. Enable `enable_bag` and set `det_weights` or `VIGILANCE_DET_WEIGHTS` to `models/yolo/yolo26m.pt`.

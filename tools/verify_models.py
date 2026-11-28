@@ -1,4 +1,4 @@
-"""Verify approved artifacts and optionally run real CUDA inference."""
+"""Verify approved artifacts and optionally run real model inference."""
 
 import argparse
 import json
@@ -10,7 +10,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
 
 from core.model_security import download_verified, file_sha256
-from core.gpu import cuda_device_name, require_cuda
+from core.gpu import model_device_name, resolve_model_device
 
 
 def main(argv=None):
@@ -21,7 +21,7 @@ def main(argv=None):
         help="fetch missing artifacts from configured HTTPS URLs",
     )
     parser.add_argument("--inference", action="store_true")
-    parser.add_argument("--device", type=cuda_device_name, default="cuda")
+    parser.add_argument("--device", type=model_device_name, default="auto")
     parser.add_argument(
         "--auxiliary",
         action="store_true",
@@ -71,8 +71,8 @@ def main(argv=None):
         from hashlib import sha256
         from core.detector import Detector
 
-        require_cuda(args.device)
-        adapter = STGCNPPAdapter(device=args.device)
+        device = resolve_model_device(args.device)
+        adapter = STGCNPPAdapter(device=device)
         adapter.load_model(paths["models/stgcnpp/best_fight_stgcnpp_v1.pth"])
         if not adapter.head_trained:
             raise RuntimeError("approved fight model has no trained head")
@@ -82,14 +82,21 @@ def main(argv=None):
         np.testing.assert_allclose(first, second, rtol=0, atol=1e-6)
         if not all(np.isfinite(p) and 0 <= p <= 1 for p in first):
             raise RuntimeError("invalid model probabilities")
+        object_weights = paths.get("models/yolo/yolo26m.pt")
         detector = Detector(
             pose_model_path=paths["models/yolo/yolo26m-pose.pt"],
-            device=args.device,
+            det_model_path=object_weights,
+            device=device,
             imgsz=320,
-            load_object_model=False,
+            load_object_model=object_weights is not None,
         )
         frame = np.zeros((240, 320, 3), dtype=np.uint8)
-        detector.detect(frame, timestamp=0)
+        result = detector.detect(frame, timestamp=0)
+        if len(result.pose_results) != 1 or (
+            object_weights is not None and len(result.det_results) != 1
+        ):
+            raise RuntimeError("YOLO inference did not return all expected results")
+        print(f"verified {device} YOLO pose and configured object inference")
         if auxiliary is not None:
             output = auxiliary.detect(frame)
             if any(
@@ -98,7 +105,7 @@ def main(argv=None):
             ):
                 raise RuntimeError(f"auxiliary model check failed: {output.models}")
             print(
-                f"verified restricted {args.device} inference for surveillance and fire models"
+                f"verified restricted {device} inference for surveillance and fire models"
             )
         detector.reset()
         detector.detect(frame, timestamp=0)
@@ -124,7 +131,7 @@ def main(argv=None):
             json.dumps(
                 {
                     "inference": "passed",
-                    "device": args.device,
+                    "device": device,
                     "zero_tensor_probabilities": first,
                     "torch": torch.__version__,
                 }

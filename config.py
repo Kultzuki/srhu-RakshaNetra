@@ -16,7 +16,7 @@ import math
 from numbers import Real
 from dataclasses import asdict, dataclass, field
 
-from core.gpu import cuda_device_name
+from core.gpu import model_device_name
 
 
 @dataclass
@@ -32,7 +32,7 @@ class FightModelConfig:
     checkpoint: str = "models/stgcnpp/best_fight_stgcnpp_v1.pth"
     num_classes: int = 2  # 0=NO_FIGHT, 1=FIGHT
     freeze_backbone: bool = True  # Prompt 04 default: prove arch before training
-    device: str = "auto"  # inherit detector CUDA device
+    device: str = "auto"  # inherit detector device
     autoload: bool = False  # load weights during Pipeline init when file exists
 
 
@@ -63,7 +63,7 @@ class VigilanceConfig:
     source: str = "0"  # "0" = webcam, else video/image path
     fps: float = 30.0  # fallback when capture FPS is unreadable
     imgsz: int = 640
-    device: str = "cuda"  # cuda / cuda:<index>; legacy auto also requires CUDA
+    device: str = "auto"
     conf: float = 0.25
     # Safety cap only: the scene is NEVER truncated to 2 people. The
     # registry keeps every identity the detector reports up to this cap.
@@ -311,7 +311,7 @@ class VigilanceConfig:
                     raise ValueError(f"{name} must be a boolean")
         if self.imgsz < 32 or self.imgsz % 32:
             raise ValueError("imgsz must be a positive multiple of 32")
-        cuda_device_name(self.device)
+        model_device_name(self.device)
         if not 0 <= self.fall_angle_deg <= 90:
             raise ValueError("fall angle must be in [0,90]")
         for name in (
@@ -357,7 +357,7 @@ class VigilanceConfig:
             raise ValueError("invalid graph count thresholds")
         if mc.num_classes != 2:
             raise ValueError("fight.model.num_classes must be 2 (NO_FIGHT/FIGHT)")
-        cuda_device_name(mc.device)
+        model_device_name(mc.device)
 
 
 DEFAULT_CONFIG = VigilanceConfig()

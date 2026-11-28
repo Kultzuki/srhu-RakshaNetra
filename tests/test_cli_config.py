@@ -121,7 +121,7 @@ def test_ui_auxiliary_model_uses_effective_weapon_settings(flags, enabled):
 def test_gpu_requirement_cannot_be_overridden_by_cpu():
     from ui import build_config, parse_args
 
-    with pytest.raises(SystemExit):
+    with pytest.raises(ValueError, match="requires model mode and a GPU device"):
         build_config(parse_args(["--require-gpu", "--device", "cpu"]))
 
 
@@ -130,6 +130,7 @@ def test_gpu_requirement_selects_cuda_for_both_models(monkeypatch):
     from types import SimpleNamespace
     from ui import build_config, parse_args
 
+    monkeypatch.setattr(sys, "platform", "win32")
     monkeypatch.setitem(
         sys.modules,
         "torch",

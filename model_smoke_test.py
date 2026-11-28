@@ -1,7 +1,7 @@
-"""ST-GCN++ CUDA smoke test: python model_smoke_test.py [--checkpoint PATH].
+"""ST-GCN++ smoke test: python model_smoke_test.py [--checkpoint PATH].
 
 Performs a REAL forward pass through the vendored PYSKL-compatible
-ST-GCN++ backbone + VIGLANCE 2-class head when CUDA is available, loading
+ST-GCN++ backbone + VIGLANCE 2-class head on the selected device, loading
 official NTU60 backbone weights when the checkpoint is present. Reports
 environment, load result, output shapes, timings, and batch benchmarks.
 The output reports whether the loaded checkpoint contains a trained fight
@@ -33,11 +33,12 @@ def env_report():
         print(f"torch: {torch.__version__}")
         cuda = torch.cuda.is_available()
         print(f"cuda_available: {cuda}")
+        print(f"mps_available: {torch.backends.mps.is_available()}")
         if cuda:
             print(f"gpu: {torch.cuda.get_device_name(0)}")
             print(f"cuda_version: {torch.version.cuda}")
     except ImportError:
-        print("torch: MISSING - install CUDA-enabled PyTorch; see SETUP.md")
+        print("torch: MISSING - install the platform's PyTorch runtime; see SETUP.md")
     for mod in ("mmcv", "mmengine", "pyskl", "cv2", "ultralytics"):
         try:
             m = __import__(mod)
@@ -47,12 +48,12 @@ def env_report():
 
 
 def main(argv=None):
-    from core.gpu import cuda_device_name
+    from core.gpu import model_device_name
     from core.paths import resolve_asset
 
     ap = argparse.ArgumentParser(description="VIGLANCE ST-GCN++ model smoke test")
     ap.add_argument("--checkpoint", default="models/stgcnpp/best_fight_stgcnpp_v1.pth")
-    ap.add_argument("--device", default="cuda", type=cuda_device_name)
+    ap.add_argument("--device", default="auto", type=model_device_name)
     ap.add_argument("--batches", default="1,2,4,8")
     args = ap.parse_args(argv)
 

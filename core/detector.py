@@ -30,7 +30,7 @@ from typing import Any, Callable, List
 import numpy as np
 
 from core.logging_utils import get_logger
-from core.gpu import cuda_device_name
+from core.gpu import yolo_device
 from core.model_security import load_yolo
 from core.paths import resolve_asset
 from core.tracked_person import DEFAULT_MAX_PEOPLE, TrackedPerson, pair_detections
@@ -83,6 +83,7 @@ class DetectorOutput:
     pose_results: Any = None
     det_results: Any = None
     track_epoch: int = 0
+    untracked_persons: List[TrackedPerson] = field(default_factory=list)
 
 
 class Detector:
@@ -105,7 +106,7 @@ class Detector:
         self._fallback_engaged = False
         self.conf = float(conf)
         self.imgsz = int(imgsz)
-        self.device = cuda_device_name(device)
+        self.device = yolo_device(device)
         self.max_people = int(max_people)
 
         det_path = None
@@ -260,7 +261,7 @@ class Detector:
             else:
                 ids = [-(index + 1) for index in range(len(kpts))]
 
-        persons = pair_detections(
+        detections = pair_detections(
             boxes,
             kpts,
             ids,
@@ -269,11 +270,12 @@ class Detector:
             max_people=self.max_people,
         )
         # Row positions are not identities and cannot feed temporal classifiers.
-        persons = [person for person in persons if person.track_id >= 0]
+        persons = [person for person in detections if person.track_id >= 0]
         log.debug("event=detect persons=%d ts=%.3f", len(persons), timestamp)
         return DetectorOutput(
             persons=persons,
             pose_results=pose_results,
             det_results=det_results,
             track_epoch=getattr(self, "track_epoch", 0),
+            untracked_persons=[person for person in detections if person.track_id < 0],
         )

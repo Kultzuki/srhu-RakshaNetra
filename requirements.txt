@@ -1,5 +1,5 @@
-# Runtime. Install matching GPU-enabled torch/torchvision first; see SETUP.md.
-# Version pins accept CUDA local-version suffixes and never force a CPU wheel index.
+# Runtime. macOS uses the standard PyPI wheels. For NVIDIA, install matching
+# CUDA-enabled torch/torchvision first as described in SETUP.md.
 numpy==2.5.4
 opencv-python==5.0.0.93
 python-multipart==0.0.32

@@ -34,8 +34,9 @@ from typing import Callable, List, Optional
 import numpy as np
 
 from core.logging_utils import get_logger
-from core.gpu import cuda_device_name, require_cuda
+from core.gpu import model_device_name, resolve_model_device
 from core.pairs import PairTrack
+from core.paths import resolve_asset
 from core.skeleton import NUM_JOINTS, bones_pyskl, frame_normalize, motion_sequence
 
 log = get_logger("stgcn")
@@ -206,6 +207,48 @@ def normalize_state_dict(obj, target: str = "pyskl") -> dict:
     return out
 
 
+def read_checkpoint(path):
+    import torch
+
+    try:
+        return torch.load(path, map_location="cpu", weights_only=True)
+    except (FileNotFoundError, PermissionError):
+        raise
+    except Exception as exc:
+        raise ValueError(
+            "Checkpoint rejected by restricted loading; convert trusted legacy "
+            "artifacts offline to a plain tensor state dictionary."
+        ) from exc
+
+
+def load_backbone_weights(backbone, state_dict, path):
+    prefix = "backbone."
+    weights = {
+        key.removeprefix(prefix): value
+        for key, value in state_dict.items()
+        if key.startswith(prefix)
+    }
+    if not weights:
+        raise ValueError(
+            f"ST-GCN++ checkpoint at {path} contains no backbone.* keys "
+            f"({len(state_dict)} keys total); refusing to load an incompatible file."
+        )
+    result = backbone.load_state_dict(weights, strict=False)
+    missing = sorted(result.missing_keys)
+    unexpected = sorted(result.unexpected_keys)
+    if missing:
+        raise ValueError(
+            f"ST-GCN++ backbone has {len(missing)} unexplained missing keys "
+            f"(showing 10): {missing[:10]}. Checkpoint incompatible; aborting."
+        )
+    if unexpected:
+        raise ValueError(
+            f"ST-GCN++ checkpoint has {len(unexpected)} unexpected backbone keys "
+            f"(showing 10): {unexpected[:10]}. Checkpoint incompatible; aborting."
+        )
+    return missing, unexpected
+
+
 class STGCNPPAdapter:
     def __init__(
         self,
@@ -226,7 +269,7 @@ class STGCNPPAdapter:
         self.window_seconds = float(window_seconds)
         self.modality = modality
         self.img_hw = (float(img_hw[0]), float(img_hw[1]))
-        self.device_name = cuda_device_name(device)
+        self.device_name = model_device_name(device)
         self.freeze_backbone = bool(freeze_backbone)
         self.num_classes = int(num_classes)
         self._scorer = scorer
@@ -240,7 +283,7 @@ class STGCNPPAdapter:
         return self._model is not None or self._scorer is not None
 
     def resolve_device(self, want: Optional[str] = None) -> str:
-        return require_cuda(want or self.device_name)
+        return resolve_model_device(want or self.device_name)
 
     def load_model(
         self,
@@ -250,32 +293,17 @@ class STGCNPPAdapter:
         device: Optional[str] = None,
         freeze_backbone: Optional[bool] = None,
     ) -> CheckpointInfo:
-        try:
-            import torch
-        except ImportError as exc:
-            raise ImportError(
-                "torch is required to load an ST-GCN++ checkpoint. "
-                "Install CUDA-enabled PyTorch; see SETUP.md."
-            ) from exc
         import os
-        from core.paths import resolve_asset
 
         path = resolve_asset(str(path))
 
         if not os.path.exists(path):
             raise FileNotFoundError(
                 f"ST-GCN++ checkpoint not found: {path}\n"
-                f"Download the official PYSKL NTU60 2D joint weights "
-                f"(stgcnpp_ntu60_xsub_hrnet/j.pth) into models/stgcnpp/ "
-                f"or set fight.model.checkpoint / VIGILANCE_FIGHT_MODEL_CHECKPOINT."
+                "Install the trained fight checkpoint in models/stgcnpp/ or set "
+                "fight.model.checkpoint / VIGILANCE_FIGHT_MODEL_CHECKPOINT."
             )
-        try:
-            obj = torch.load(path, map_location="cpu", weights_only=True)
-        except Exception as exc:
-            raise ValueError(
-                "Checkpoint rejected by restricted loading; convert trusted legacy "
-                "artifacts offline to a plain tensor state dictionary."
-            ) from exc
+        obj = read_checkpoint(path)
         sd = normalize_state_dict(obj, target="pyskl")
         metadata = obj if isinstance(obj, dict) else {}
         metadata_checks = {
@@ -308,34 +336,14 @@ class STGCNPPAdapter:
                     "checkpoint class_names must map index 0 to no-fight and "
                     "index 1 to fight"
                 )
-        backbone_sd = {
-            k[len("backbone.") :]: v for k, v in sd.items() if k.startswith("backbone.")
-        }
         head_keys = sorted(k for k in sd if k.startswith("cls_head."))
-        if not backbone_sd:
-            raise ValueError(
-                f"ST-GCN++ checkpoint at {path} contains no backbone.* keys "
-                f"({len(sd)} keys total); refusing to load an incompatible file."
-            )
         from core.stgcn_model import build_model
 
         freeze = (
             self.freeze_backbone if freeze_backbone is None else bool(freeze_backbone)
         )
         model = build_model(num_classes=num_classes, freeze_backbone=freeze)
-        res = model.backbone.load_state_dict(backbone_sd, strict=False)
-        missing = sorted(res.missing_keys)
-        unexpected = sorted(k for k in res.unexpected_keys)
-        if missing:
-            raise ValueError(
-                f"ST-GCN++ backbone has {len(missing)} unexplained missing keys "
-                f"(showing 10): {missing[:10]}. Checkpoint incompatible; aborting."
-            )
-        if unexpected:
-            raise ValueError(
-                f"ST-GCN++ checkpoint has {len(unexpected)} unexpected backbone keys "
-                f"(showing 10): {unexpected[:10]}. Checkpoint incompatible; aborting."
-            )
+        missing, unexpected = load_backbone_weights(model.backbone, sd, path)
         head_sd = {k: v for k, v in sd.items() if k.startswith("fight_head.")}
         head_trained = False
         if head_sd:
@@ -467,7 +475,7 @@ class STGCNPPAdapter:
                 logits = self._model(chunk)
                 probs = torch.softmax(logits, dim=1).cpu().tolist()
                 lg = logits.cpu().tolist()
-                # Reading the outputs waits for CUDA; time completed work.
+                # Reading the outputs waits for accelerator work to finish.
                 dt = (time.perf_counter() - t0) * 1000.0 / max(len(chunk), 1)
                 for k, l, p in zip(keys[i : i + 8], lg, probs):
                     out.append(
