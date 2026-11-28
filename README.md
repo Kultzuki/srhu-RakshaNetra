@@ -1,4 +1,4 @@
-# JammuUniversity · RakshaNetra
+# Himovation 26 · RakshaNetra
 
 Local video surveillance prototype: YOLO pose tracking, pairwise ST-GCN++ fight inference, graph aggregation, and configurable fall, bag, and auxiliary threat detection.
 
