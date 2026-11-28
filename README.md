@@ -12,31 +12,41 @@ Local video surveillance prototype: YOLO pose tracking, pairwise ST-GCN++ fight 
 - Ritish Dhar
 - Tabeer Hussian
 
-## Run
+## Run on macOS or Windows
+
+For live detection, obtain the [model weights](models/README.md) separately and place them in the checkout, then follow the setup for your platform. Once the dashboard is running, open [127.0.0.1:8000](http://127.0.0.1:8000) and connect a camera or upload a clip.
 
 ### Apple Silicon Mac
 
-From the project root, run `./tools/start_mac.sh setup` once to install the pinned runtime with Python 3.13 and uv. Keep the [local model weights](models/README.md) in this checkout.
+From the project root, run `./tools/start_mac.sh setup` once to install the pinned runtime with Python 3.13 and uv.
 
-Run `./tools/start_mac.sh` or `./tools/start_mac.sh full` and open the dashboard at [127.0.0.1:8000](http://127.0.0.1:8000).
+Run `./tools/start_mac.sh` or `./tools/start_mac.sh full` to launch the dashboard.
 
 Run `./tools/start_mac.sh verify` to verify model hashes and run inference checks. The default `auto` device uses Apple Metal (MPS) when available on macOS and CPU otherwise. Pass `--device cpu` or `--device mps` to select one explicitly. See [Mac setup](SETUP.md#apple-silicon-mac).
 
-### Windows with NVIDIA CUDA
+### Windows (PowerShell)
 
-Use Python 3.12 and follow [SETUP.md](SETUP.md#gpu-laptop-windows-nvidia-cuda) to install CUDA-enabled PyTorch. Real inference requires the model weights and a camera or video source.
+For GPU inference, use Python 3.12 x64 and an NVIDIA GPU. Follow the [Windows setup](SETUP.md#gpu-laptop-windows-nvidia-cuda) to create and activate the virtual environment, install CUDA-enabled PyTorch, and install the project dependencies.
+
+From the project root, verify the models and launch the dashboard.
 
 ```powershell
-python ui.py --config config/default.json --source idle --require-gpu
+python tools/verify_models.py --inference --auxiliary --device cuda
+python ui.py --config config/default.json --source idle --device cuda --require-gpu
 ```
 
-Open the loopback URL printed by the UI and connect a camera or upload a clip. Use `--source 0` to open a camera at launch. On Windows, `device: auto` selects CUDA. A synthetic demo needs only `requirements-unit.lock`:
+Use `--source 0` in place of `--source idle` to open the laptop camera at launch.
 
-```powershell
+### Synthetic demo on either platform
+
+Install the lightweight dependencies in a Python 3.12 environment, then run the dashboard with synthetic video and detections. This mode runs without a GPU or model weights.
+
+```sh
+python -m pip install -r requirements-unit.lock
 python ui.py --synthetic
 ```
 
-Model-weight binaries are excluded from Git. Provision the approved weights separately; without them, real detection is unavailable. The synthetic demo does not load real models, even when weights are installed.
+### Dashboard options
 
 Open **Alert recipients** to enroll phones. The recipient app supports private
 incident clips, shared reviews, and handoff to enrolled campus security devices.
